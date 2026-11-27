@@ -8,6 +8,12 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.abs
 
 object Library {
     private val AUDIO_EXT = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma")
@@ -82,12 +88,58 @@ object Library {
         }
     }
 
-    fun loadLyrics(ctx: Context, lrcUri: Uri?): List<LrcLine> {
+    /** 1) .lrc junto a la canción, 2) caché local, 3) búsqueda en LRCLIB (gratis) y se guarda en caché. */
+    fun loadLyrics(ctx: Context, song: Song): List<LrcLine> {
+        val local = loadLocalLrc(ctx, song.lrcUri)
+        if (local.isNotEmpty()) return local
+        return fetchOnline(ctx, song)
+    }
+
+    private fun loadLocalLrc(ctx: Context, lrcUri: Uri?): List<LrcLine> {
         if (lrcUri == null) return emptyList()
         return try {
             val text = ctx.contentResolver.openInputStream(lrcUri)
                 ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return emptyList()
             Lrc.parse(text)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchOnline(ctx: Context, song: Song): List<LrcLine> {
+        val dir = File(ctx.filesDir, "lyrics").apply { mkdirs() }
+        val cache = File(dir, "${song.uri.toString().hashCode()}.lrc")
+        if (cache.exists()) return Lrc.parse(cache.readText())
+        return try {
+            val title = song.title.replace(Regex("""\(.*?\)|\[.*?]"""), "").trim().ifBlank { song.title }
+            val q = if (song.artist.startsWith("Artista")) title else "${song.artist} $title"
+            val url = URL("https://lrclib.net/api/search?q=" + URLEncoder.encode(q, "UTF-8"))
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "BraasMusic/1.0")
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val arr = JSONArray(body)
+            var best: String? = null
+            var bestDiff = Long.MAX_VALUE
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (o.isNull("syncedLyrics")) continue
+                val synced = o.optString("syncedLyrics", "")
+                if (synced.isBlank()) continue
+                val diff = abs(o.optDouble("duration", 0.0) * 1000 - song.durationMs).toLong()
+                if (diff < bestDiff) {
+                    bestDiff = diff
+                    best = synced
+                }
+            }
+            if (best != null && (song.durationMs == 0L || bestDiff <= 4000)) {
+                cache.writeText(best)
+                Lrc.parse(best)
+            } else {
+                emptyList()
+            }
         } catch (e: Exception) {
             emptyList()
         }

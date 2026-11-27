@@ -104,7 +104,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
         extrasJob = viewModelScope.launch {
             val bmp = withContext(Dispatchers.IO) { Library.loadCover(ctx, song.uri) }
-            val lrc = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song.lrcUri) }
+            val lrc = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
             cover = bmp
             lyrics = lrc
         }

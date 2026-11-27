@@ -370,7 +370,7 @@ fun PlayerScreen(vm: MusicViewModel, onClose: () -> Unit) {
                     Text(if (showLyrics) "Carátula" else "Letra", color = white)
                 }
             } else {
-                Text("Sin letra (agrega un archivo .lrc con el mismo nombre)",
+                Text("Sin letra disponible",
                     color = white.copy(alpha = 0.5f), fontSize = 12.sp,
                     modifier = Modifier.padding(vertical = 12.dp))
             }
