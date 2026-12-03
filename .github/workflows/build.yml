@@ -43,7 +43,7 @@ jobs:
             esac
           done
           rmdir app/src/main/res/font 2>/dev/null || true
-          for f in Library Models MainActivity MusicViewModel PlaybackService Ui; do
+          for f in Library Models MainActivity MusicViewModel PlaybackService Ui OnlineCatalog; do
             if [ -f "$f.kt" ]; then mv "$f.kt" app/src/main/java/com/mimusica/app/; fi
           done
           find . -path ./.git -prune -o -type f -print | sort
