@@ -19,6 +19,9 @@ import java.net.URLEncoder
 object OnlineCatalog {
     private const val BASE = "https://api.jamendo.com/v3.0/tracks/"
 
+    /** client_id de Jamendo (solo lectura). Se usa por defecto; en la app se puede cambiar. */
+    const val DEFAULT_CLIENT_ID = "87e72c8e"
+
     /** Busca por texto; con la búsqueda vacía devuelve lo más popular de la semana. */
     suspend fun search(clientId: String, query: String): Result<List<Song>> =
         withContext(Dispatchers.IO) {

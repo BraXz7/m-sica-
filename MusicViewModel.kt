@@ -62,7 +62,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var onlineError by mutableStateOf<String?>(null)
         private set
-    var clientId by mutableStateOf(prefs.getString("jamendo_id", "") ?: "")
+    var clientId by mutableStateOf(
+        prefs.getString("jamendo_id", null)?.takeIf { it.isNotBlank() } ?: OnlineCatalog.DEFAULT_CLIENT_ID
+    )
         private set
     private var onlineQuery: String? = null
     private var searchJob: Job? = null
