@@ -74,6 +74,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.FilterQuality
 import android.graphics.BitmapFactory
+import android.content.ActivityNotFoundException
+import android.widget.Toast
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -103,13 +105,22 @@ private fun fmt(ms: Long): String {
 @Composable
 fun App(vm: MusicViewModel = viewModel()) {
     var showPlayer by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.setFolder(uri)
+    }
+    // Algunos emuladores no traen el selector de carpetas del sistema: evitamos que la app se cierre.
+    val pickFolder: () -> Unit = {
+        try {
+            picker.launch(null)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(ctx, "Este dispositivo no tiene selector de carpetas", Toast.LENGTH_LONG).show()
+        }
     }
     BackHandler(enabled = showPlayer) { showPlayer = false }
 
     Box(Modifier.fillMaxSize()) {
-        LibraryScreen(vm, onPick = { picker.launch(null) }, onOpenPlayer = { showPlayer = true })
+        LibraryScreen(vm, onPick = pickFolder, onOpenPlayer = { showPlayer = true })
         AnimatedVisibility(
             visible = showPlayer && vm.current != null,
             enter = slideInVertically { it },
