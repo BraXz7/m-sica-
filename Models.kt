@@ -13,6 +13,9 @@ data class Song(
 
 data class LrcLine(val timeMs: Long, val text: String)
 
+/** Letra encontrada y, si la canción no tenía artista, el artista que se dedujo de la búsqueda. */
+data class LyricsResult(val lines: List<LrcLine>, val artist: String? = null)
+
 /** Lector de letras sincronizadas en formato .lrc  ([mm:ss.xx] texto) */
 object Lrc {
     private val tag = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")

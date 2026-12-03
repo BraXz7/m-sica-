@@ -227,7 +227,7 @@ fun MiniPlayer(vm: MusicViewModel, onOpen: () -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.Gray, fontSize = 13.sp)
+                Text(vm.artist ?: s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.Gray, fontSize = 13.sp)
             }
             GlyphButton(if (vm.isPlaying) Glyph.Pause else Glyph.Play, 22.dp) { vm.togglePlay() }
             GlyphButton(Glyph.Next, 22.dp) { vm.next() }
@@ -380,7 +380,7 @@ fun PlayerScreen(vm: MusicViewModel, onClose: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                 Text(song.title, color = white, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                     fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artist, color = white.copy(alpha = 0.7f), fontSize = 18.sp,
+                Text(vm.artist ?: song.artist, color = white.copy(alpha = 0.7f), fontSize = 18.sp,
                     fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 

@@ -54,21 +54,32 @@ object Library {
 
     private fun readSong(ctx: Context, uri: Uri, fallbackTitle: String, lrc: Uri?): Song {
         val r = MediaMetadataRetriever()
+        // Si no hay etiquetas, intenta sacar "Artista - Título" del nombre del archivo.
+        val (nameArtist, nameTitle) = splitName(fallbackTitle)
         return try {
             r.setDataSource(ctx, uri)
             fun tag(key: Int) = r.extractMetadata(key)?.takeIf { it.isNotBlank() }
             Song(
                 uri = uri,
-                title = tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: fallbackTitle,
-                artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "Artista desconocido",
+                title = tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: nameTitle,
+                artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: nameArtist ?: "Artista desconocido",
                 album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: "Álbum desconocido",
                 durationMs = tag(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
                 lrcUri = lrc
             )
         } catch (e: Exception) {
-            Song(uri, fallbackTitle, "Artista desconocido", "Álbum desconocido", 0L, lrc)
+            Song(uri, nameTitle, nameArtist ?: "Artista desconocido", "Álbum desconocido", 0L, lrc)
         } finally {
             r.release()
+        }
+    }
+
+    private fun splitName(name: String): Pair<String?, String> {
+        val i = name.indexOf(" - ")
+        return if (i > 0 && i < name.length - 3) {
+            name.substring(0, i).trim() to name.substring(i + 3).trim()
+        } else {
+            null to name
         }
     }
 
@@ -90,9 +101,9 @@ object Library {
     }
 
     /** 1) .lrc junto a la canción, 2) caché local, 3) búsqueda en LRCLIB (gratis) y se guarda en caché. */
-    fun loadLyrics(ctx: Context, song: Song): List<LrcLine> {
+    fun loadLyrics(ctx: Context, song: Song): LyricsResult {
         val local = loadLocalLrc(ctx, song.lrcUri)
-        if (local.isNotEmpty()) return local
+        if (local.isNotEmpty()) return LyricsResult(local)
         return fetchOnline(ctx, song)
     }
 
@@ -107,18 +118,25 @@ object Library {
         }
     }
 
-    private fun fetchOnline(ctx: Context, song: Song): List<LrcLine> {
+    private fun fetchOnline(ctx: Context, song: Song): LyricsResult {
         val dir = File(ctx.filesDir, "lyrics").apply { mkdirs() }
-        val cache = File(dir, "${song.uri.toString().hashCode()}.lrc")
-        if (cache.exists()) return Lrc.parse(cache.readText())
+        val key = song.uri.toString().hashCode()
+        val cache = File(dir, "$key.lrc")
+        val artistFile = File(dir, "$key.artist")
+        val hasArtist = !song.artist.startsWith("Artista")
+        // Con caché solo se salta la búsqueda si ya sabemos el artista (o la canción ya lo trae).
+        if (cache.exists() && (hasArtist || artistFile.exists())) {
+            val a = if (artistFile.exists()) artistFile.readText().trim().ifBlank { null } else null
+            return LyricsResult(Lrc.parse(cache.readText()), if (hasArtist) null else a)
+        }
         return try {
             val title = song.title
                 .replace(Regex("""\(.*?\)|\[.*?]"""), "")
                 .replace(Regex("""^\d{1,3}\s*[-._)]\s*"""), "")
                 .trim().ifBlank { song.title }
-            val hasArtist = !song.artist.startsWith("Artista")
             val durSec = song.durationMs / 1000
             var synced: String? = null
+            var foundArtist: String? = null
 
             // 1) Consulta exacta: artista + título + duración.
             if (hasArtist && durSec > 0) {
@@ -141,22 +159,30 @@ object Library {
                 val queries = if (hasArtist) listOf("${song.artist} $title", title) else listOf(title)
                 for (q in queries) {
                     val body = httpGet("https://lrclib.net/api/search?q=${enc(q)}") ?: continue
-                    synced = bestSynced(body, song.durationMs)
-                    if (synced != null) break
+                    val m = bestMatch(body, song.durationMs)
+                    if (m != null) {
+                        synced = m.synced
+                        foundArtist = m.artist
+                        break
+                    }
                 }
             }
 
             val found = synced
             if (found != null) {
                 cache.writeText(found)
-                Lrc.parse(found)
+                val artistOut = if (hasArtist) null else foundArtist?.trim()?.ifBlank { null }
+                if (artistOut != null) artistFile.writeText(artistOut)
+                LyricsResult(Lrc.parse(found), artistOut)
             } else {
-                emptyList()
+                LyricsResult(emptyList())
             }
         } catch (e: Exception) {
-            emptyList()
+            LyricsResult(emptyList())
         }
     }
+
+    private class Match(val synced: String, val artist: String?)
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
@@ -176,10 +202,10 @@ object Library {
     }
 
     /** De una lista de resultados de LRCLIB, devuelve la letra sincronizada cuya duración más se parece. */
-    private fun bestSynced(body: String, durationMs: Long): String? {
+    private fun bestMatch(body: String, durationMs: Long): Match? {
         return try {
             val arr = JSONArray(body)
-            var best: String? = null
+            var best: Match? = null
             var bestDiff = Long.MAX_VALUE
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -190,7 +216,8 @@ object Library {
                 else abs(o.optDouble("duration", 0.0) * 1000 - durationMs).toLong()
                 if (diff < bestDiff) {
                     bestDiff = diff
-                    best = s
+                    val artist = if (o.isNull("artistName")) null else o.optString("artistName", "")
+                    best = Match(s, artist)
                 }
             }
             if (best != null && (durationMs == 0L || bestDiff <= 6000)) best else null

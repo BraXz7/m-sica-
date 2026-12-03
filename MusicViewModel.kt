@@ -48,6 +48,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var lyrics by mutableStateOf<List<LrcLine>>(emptyList())
         private set
+    /** Artista deducido de la búsqueda de letra cuando la canción no trae etiqueta de artista. */
+    var artist by mutableStateOf<String?>(null)
+        private set
 
     private var controller: MediaController? = null
     private var extrasJob: Job? = null
@@ -100,14 +103,18 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         if (song == null) {
             cover = null
             lyrics = emptyList()
+            artist = null
             return
         }
         extrasJob = viewModelScope.launch {
             // La carátula se muestra apenas está lista; la letra puede tardar (búsqueda en internet).
             cover = null
             lyrics = emptyList()
+            artist = null
             cover = withContext(Dispatchers.IO) { Library.loadCover(ctx, song.uri) }
-            lyrics = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
+            val res = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
+            lyrics = res.lines
+            artist = res.artist
         }
     }
 
