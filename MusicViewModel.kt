@@ -181,7 +181,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         if (value) ensureOnlineLoaded()
     }
 
-    fun setClientId(id: String) {
+    fun saveClientId(id: String) {
         clientId = id.trim()
         prefs.edit().putString("jamendo_id", clientId).apply()
         onlineQuery = null

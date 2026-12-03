@@ -238,7 +238,7 @@ fun OnlineScreen(vm: MusicViewModel) {
                 singleLine = true
             )
             Spacer(Modifier.size(12.dp))
-            Button(onClick = { vm.setClientId(idInput) }, enabled = idInput.isNotBlank()) {
+            Button(onClick = { vm.saveClientId(idInput) }, enabled = idInput.isNotBlank()) {
                 Text("Guardar")
             }
         }
@@ -267,7 +267,7 @@ fun OnlineScreen(vm: MusicViewModel) {
                         Text("No se pudo cargar: ${vm.onlineError}", textAlign = TextAlign.Center, color = Color.Gray)
                         Spacer(Modifier.size(12.dp))
                         Button(onClick = { vm.searchOnline(query) }) { Text("Reintentar") }
-                        TextButton(onClick = { vm.setClientId("") }) { Text("Cambiar client_id") }
+                        TextButton(onClick = { vm.saveClientId("") }) { Text("Cambiar client_id") }
                     }
 
                     vm.onlineSongs.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
