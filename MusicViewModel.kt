@@ -103,10 +103,11 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         extrasJob = viewModelScope.launch {
-            val bmp = withContext(Dispatchers.IO) { Library.loadCover(ctx, song.uri) }
-            val lrc = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
-            cover = bmp
-            lyrics = lrc
+            // La carátula se muestra apenas está lista; la letra puede tardar (búsqueda en internet).
+            cover = null
+            lyrics = emptyList()
+            cover = withContext(Dispatchers.IO) { Library.loadCover(ctx, song.uri) }
+            lyrics = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
         }
     }
 

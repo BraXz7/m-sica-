@@ -9,6 +9,7 @@ import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -111,37 +112,90 @@ object Library {
         val cache = File(dir, "${song.uri.toString().hashCode()}.lrc")
         if (cache.exists()) return Lrc.parse(cache.readText())
         return try {
-            val title = song.title.replace(Regex("""\(.*?\)|\[.*?]"""), "").trim().ifBlank { song.title }
-            val q = if (song.artist.startsWith("Artista")) title else "${song.artist} $title"
-            val url = URL("https://lrclib.net/api/search?q=" + URLEncoder.encode(q, "UTF-8"))
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                setRequestProperty("User-Agent", "BraasMusic/1.0")
+            val title = song.title
+                .replace(Regex("""\(.*?\)|\[.*?]"""), "")
+                .replace(Regex("""^\d{1,3}\s*[-._)]\s*"""), "")
+                .trim().ifBlank { song.title }
+            val hasArtist = !song.artist.startsWith("Artista")
+            val durSec = song.durationMs / 1000
+            var synced: String? = null
+
+            // 1) Consulta exacta: artista + título + duración.
+            if (hasArtist && durSec > 0) {
+                val body = httpGet(
+                    "https://lrclib.net/api/get?artist_name=${enc(song.artist)}" +
+                        "&track_name=${enc(title)}&duration=$durSec"
+                )
+                if (body != null) {
+                    try {
+                        val o = JSONObject(body)
+                        val s = if (o.isNull("syncedLyrics")) "" else o.optString("syncedLyrics", "")
+                        if (s.isNotBlank()) synced = s
+                    } catch (_: Exception) {
+                    }
+                }
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
+
+            // 2) Búsqueda amplia (con artista y solo con título) eligiendo la de duración más parecida.
+            if (synced == null) {
+                val queries = if (hasArtist) listOf("${song.artist} $title", title) else listOf(title)
+                for (q in queries) {
+                    val body = httpGet("https://lrclib.net/api/search?q=${enc(q)}") ?: continue
+                    synced = bestSynced(body, song.durationMs)
+                    if (synced != null) break
+                }
+            }
+
+            val found = synced
+            if (found != null) {
+                cache.writeText(found)
+                Lrc.parse(found)
+            } else {
+                emptyList()
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun httpGet(url: String): String? {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        return try {
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("User-Agent", "BraasMusic/1.0")
+            if (conn.responseCode != 200) null
+            else conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** De una lista de resultados de LRCLIB, devuelve la letra sincronizada cuya duración más se parece. */
+    private fun bestSynced(body: String, durationMs: Long): String? {
+        return try {
             val arr = JSONArray(body)
             var best: String? = null
             var bestDiff = Long.MAX_VALUE
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 if (o.isNull("syncedLyrics")) continue
-                val synced = o.optString("syncedLyrics", "")
-                if (synced.isBlank()) continue
-                val diff = abs(o.optDouble("duration", 0.0) * 1000 - song.durationMs).toLong()
+                val s = o.optString("syncedLyrics", "")
+                if (s.isBlank()) continue
+                val diff = if (durationMs == 0L) 0L
+                else abs(o.optDouble("duration", 0.0) * 1000 - durationMs).toLong()
                 if (diff < bestDiff) {
                     bestDiff = diff
-                    best = synced
+                    best = s
                 }
             }
-            if (best != null && (song.durationMs == 0L || bestDiff <= 4000)) {
-                cache.writeText(best)
-                Lrc.parse(best)
-            } else {
-                emptyList()
-            }
+            if (best != null && (durationMs == 0L || bestDiff <= 6000)) best else null
         } catch (e: Exception) {
-            emptyList()
+            null
         }
     }
 }

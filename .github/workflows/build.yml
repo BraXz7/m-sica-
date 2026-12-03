@@ -29,6 +29,20 @@ jobs:
           EOF
           if [ -f AndroidManifest.xml ]; then mv AndroidManifest.xml app/src/main/; fi
           if [ -f ic_launcher.png ]; then mv ic_launcher.png app/src/main/res/drawable/; fi
+          # Fuente SF Pro Display Bold: sube un .ttf/.otf con "SF" y "Pro" en el nombre a la raiz del repo
+          mkdir -p app/src/main/res/font
+          for f in *.ttf *.otf *.TTF *.OTF; do
+            [ -f "$f" ] || continue
+            lower=$(echo "$f" | tr 'A-Z' 'a-z')
+            case "$lower" in
+              *sf*pro*)
+                ext="${lower##*.}"
+                mv "$f" "app/src/main/res/font/sf_pro_display_bold.$ext"
+                break
+                ;;
+            esac
+          done
+          rmdir app/src/main/res/font 2>/dev/null || true
           for f in Library Models MainActivity MusicViewModel PlaybackService Ui; do
             if [ -f "$f.kt" ]; then mv "$f.kt" app/src/main/java/com/mimusica/app/; fi
           done

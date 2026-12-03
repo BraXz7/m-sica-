@@ -67,8 +67,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.FilterQuality
+import android.graphics.BitmapFactory
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -258,11 +263,37 @@ fun GlyphButton(glyph: Glyph, iconSize: Dp, tint: Color = Color.White, onClick: 
     }
 }
 
-/** Fondo estilo Apple Music: la portada, muy borrosa, con colores que se mueven despacio. */
+/**
+ * Tipografía de la letra: SF Pro Display Bold si el archivo está en res/font/sf_pro_display_bold.(ttf|otf).
+ * Si no está, usa la fuente del sistema para que la app compile y funcione igual.
+ */
+@Composable
+fun rememberLyricFont(): FontFamily {
+    val ctx = LocalContext.current
+    return remember {
+        val id = ctx.resources.getIdentifier("sf_pro_display_bold", "font", ctx.packageName)
+        if (id != 0) FontFamily(Font(id, FontWeight.Bold)) else FontFamily.Default
+    }
+}
+
+/**
+ * Fondo estilo Apple Music: la portada (o, si la canción no tiene, la imagen del ícono de la app),
+ * muy borrosa, con colores que se mueven despacio.
+ */
 @Composable
 fun AnimatedBackdrop(cover: Bitmap?) {
-    val bg = remember(cover) {
-        cover?.let { Bitmap.createScaledBitmap(it, 32, 32, true).asImageBitmap() }
+    val ctx = LocalContext.current
+    val icon = remember {
+        try {
+            val o = BitmapFactory.Options().apply { inScaled = false }
+            BitmapFactory.decodeResource(ctx.resources, R.drawable.ic_launcher, o)
+        } catch (e: Exception) {
+            null
+        }
+    }
+    val source = cover ?: icon
+    val bg = remember(source) {
+        source?.let { Bitmap.createScaledBitmap(it, 24, 24, true).asImageBitmap() }
     }
     val t = rememberInfiniteTransition(label = "bg")
     val rot1 by t.animateFloat(0f, 360f, infiniteRepeatable(tween(70_000, easing = LinearEasing)), label = "r1")
@@ -273,14 +304,16 @@ fun AnimatedBackdrop(cover: Bitmap?) {
             Image(
                 bg, null,
                 Modifier.fillMaxSize().graphicsLayer { scaleX = 2.2f; scaleY = 2.2f; rotationZ = rot1 },
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High
             )
             Image(
                 bg, null,
                 Modifier.fillMaxSize().graphicsLayer {
                     scaleX = 1.8f; scaleY = 1.8f; rotationZ = rot2; alpha = 0.6f
                 },
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High
             )
         } else {
             Box(
@@ -300,6 +333,7 @@ fun PlayerScreen(vm: MusicViewModel, onClose: () -> Unit) {
     var dragValue by remember { mutableFloatStateOf(0f) }
     val dur = vm.durationMs.coerceAtLeast(1L)
     val white = Color.White
+    val font = rememberLyricFont()
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AnimatedBackdrop(vm.cover)
@@ -334,9 +368,9 @@ fun PlayerScreen(vm: MusicViewModel, onClose: () -> Unit) {
 
             Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                 Text(song.title, color = white, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist, color = white.copy(alpha = 0.7f), fontSize = 18.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             Slider(
@@ -383,6 +417,7 @@ fun LyricsView(vm: MusicViewModel, modifier: Modifier) {
     val lines = vm.lyrics
     val current = lines.indexOfLast { it.timeMs <= vm.positionMs + 250 }
     val state = rememberLazyListState()
+    val font = rememberLyricFont()
 
     LaunchedEffect(current) {
         if (current >= 0) state.animateScrollToItem(current, scrollOffset = -200)
@@ -396,6 +431,7 @@ fun LyricsView(vm: MusicViewModel, modifier: Modifier) {
                 color = Color.White.copy(alpha = alpha),
                 fontSize = 28.sp,
                 lineHeight = 34.sp,
+                fontFamily = font,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth()
                     .clickable { vm.seekTo(l.timeMs) }
