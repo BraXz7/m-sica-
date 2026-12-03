@@ -100,6 +100,58 @@ object Library {
         }
     }
 
+    /** Quita "(Official Video)", "[HD]", números de pista al inicio, etc. para buscar mejor en internet. */
+    private fun cleanTitle(raw: String): String =
+        raw.replace(Regex("""\(.*?\)|\[.*?]"""), "")
+            .replace(Regex("""^\d{1,3}\s*[-._)]\s*"""), "")
+            .trim().ifBlank { raw }
+
+    /**
+     * Carátula en internet (iTunes Search, gratis y sin clave) para canciones sin imagen incrustada.
+     * Se guarda en caché local. Elige el resultado cuya duración más se parezca a la de la canción.
+     */
+    fun fetchOnlineCover(ctx: Context, song: Song, artist: String?): Bitmap? {
+        val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
+        val file = File(dir, "${song.uri.toString().hashCode()}.jpg")
+        if (file.exists()) return BitmapFactory.decodeFile(file.path)
+        return try {
+            val title = cleanTitle(song.title)
+            val knownArtist = artist ?: song.artist.takeUnless { it.startsWith("Artista") }
+            val term = if (knownArtist != null) "$knownArtist $title" else title
+            val body = httpGet(
+                "https://itunes.apple.com/search?term=${enc(term)}&media=music&entity=song&limit=8"
+            ) ?: return null
+            val arr = JSONObject(body).optJSONArray("results") ?: return null
+
+            var best: JSONObject? = null
+            var bestDiff = Long.MAX_VALUE
+            var bestArtistMatch = false
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (o.optString("artworkUrl100", "").isBlank()) continue
+                val artistMatch = knownArtist != null &&
+                    o.optString("artistName", "").contains(knownArtist, ignoreCase = true)
+                val diff = if (song.durationMs == 0L) 0L
+                else abs(o.optLong("trackTimeMillis", 0L) - song.durationMs)
+                if (song.durationMs != 0L && diff > 6000) continue
+                val better = (artistMatch && !bestArtistMatch) ||
+                    (artistMatch == bestArtistMatch && diff < bestDiff)
+                if (best == null || better) {
+                    best = o
+                    bestDiff = diff
+                    bestArtistMatch = artistMatch
+                }
+            }
+            val url = best?.optString("artworkUrl100", "")
+                ?.replace("100x100bb", "600x600bb") ?: return null
+            val bytes = httpGetBytes(url) ?: return null
+            file.writeBytes(bytes)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** 1) .lrc junto a la canción, 2) caché local, 3) búsqueda en LRCLIB (gratis) y se guarda en caché. */
     fun loadLyrics(ctx: Context, song: Song): LyricsResult {
         val local = loadLocalLrc(ctx, song.lrcUri)
@@ -130,10 +182,7 @@ object Library {
             return LyricsResult(Lrc.parse(cache.readText()), if (hasArtist) null else a)
         }
         return try {
-            val title = song.title
-                .replace(Regex("""\(.*?\)|\[.*?]"""), "")
-                .replace(Regex("""^\d{1,3}\s*[-._)]\s*"""), "")
-                .trim().ifBlank { song.title }
+            val title = cleanTitle(song.title)
             val durSec = song.durationMs / 1000
             var synced: String? = null
             var foundArtist: String? = null
@@ -185,6 +234,20 @@ object Library {
     private class Match(val synced: String, val artist: String?)
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun httpGetBytes(url: String): ByteArray? {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        return try {
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("User-Agent", "BraasMusic/1.0")
+            if (conn.responseCode != 200) null else conn.inputStream.use { it.readBytes() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     private fun httpGet(url: String): String? {
         val conn = URL(url).openConnection() as HttpURLConnection

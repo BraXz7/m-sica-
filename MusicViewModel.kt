@@ -115,6 +115,10 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             val res = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
             lyrics = res.lines
             artist = res.artist
+            // Sin carátula incrustada: búscala en internet (usa el artista deducido si hace falta).
+            if (cover == null) {
+                cover = withContext(Dispatchers.IO) { Library.fetchOnlineCover(ctx, song, res.artist) }
+            }
         }
     }
 
