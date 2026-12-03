@@ -485,11 +485,17 @@ fun PlayerScreen(vm: MusicViewModel, onClose: () -> Unit) {
                 }
             }
 
-            Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                Text(song.title, color = white, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(vm.artist ?: song.artist, color = white.copy(alpha = 0.7f), fontSize = 18.sp,
-                    fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, color = white, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(vm.artist ?: song.artist, color = white.copy(alpha = 0.7f), fontSize = 18.sp,
+                        fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!song.isOnline) {
+                    // Para archivos con título y artista al revés.
+                    TextButton(onClick = { vm.swapCurrent() }) { Text("⇄", color = white, fontSize = 24.sp) }
+                }
             }
 
             Slider(

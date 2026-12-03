@@ -66,6 +66,13 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         prefs.getString("jamendo_id", null)?.takeIf { it.isNotBlank() } ?: OnlineCatalog.DEFAULT_CLIENT_ID
     )
         private set
+    /** Canciones (por uri) cuyo título y artista el usuario intercambió con el botón ⇄. */
+    private val swaps: MutableSet<String> =
+        HashSet(prefs.getStringSet("swaps", emptySet()) ?: emptySet())
+
+    private fun fix(s: Song) =
+        if (s.uri.toString() in swaps) s.copy(title = s.artist, artist = s.title) else s
+
     private var onlineQuery: String? = null
     private var searchJob: Job? = null
 
@@ -169,6 +176,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             loading = true
             scanned = 0
             songs = Library.scan(ctx, tree) { scanned = it }
+                .map { fix(it) }.sortedBy { it.title.lowercase() }
             loading = false
             syncCurrent()
         }
@@ -231,6 +239,19 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         c.prepare()
         c.play()
         syncCurrent()
+    }
+
+    /** Intercambia título y artista de la canción actual (para archivos con las etiquetas al revés). */
+    fun swapCurrent() {
+        val cur = current ?: return
+        val id = cur.uri.toString()
+        if (!swaps.add(id)) swaps.remove(id)
+        prefs.edit().putStringSet("swaps", HashSet(swaps)).apply()
+        val swapped = cur.copy(title = cur.artist, artist = cur.title)
+        songs = songs.map { if (it.uri == cur.uri) swapped else it }.sortedBy { it.title.lowercase() }
+        queue = queue.map { if (it.uri == cur.uri) swapped else it }
+        current = swapped
+        loadExtras(swapped)
     }
 
     fun togglePlay() {
