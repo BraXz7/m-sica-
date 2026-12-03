@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -139,18 +143,25 @@ fun LibraryScreen(vm: MusicViewModel, onPick: () -> Unit, onOpenPlayer: () -> Un
             TopAppBar(
                 title = { Text("Biblioteca", fontWeight = FontWeight.Bold) },
                 actions = {
-                    if (vm.songs.isNotEmpty()) {
-                        TextButton(onClick = { vm.refresh() }) { Text("Actualizar") }
+                    if (!vm.online) {
+                        if (vm.songs.isNotEmpty()) {
+                            TextButton(onClick = { vm.refresh() }) { Text("Actualizar") }
+                        }
+                        TextButton(onClick = onPick) { Text("Carpeta") }
                     }
-                    TextButton(onClick = onPick) { Text("Carpeta") }
                 }
             )
         },
         bottomBar = {
             if (vm.current != null) MiniPlayer(vm, onOpenPlayer)
         }
-    ) { pad ->
-        when {
+    ) { outerPad ->
+        Column(Modifier.fillMaxSize().padding(outerPad)) {
+        ModeTabs(vm)
+        val pad = PaddingValues(0.dp)
+        if (vm.online) {
+            OnlineScreen(vm)
+        } else when {
             vm.loading -> Column(
                 Modifier.fillMaxSize().padding(pad),
                 verticalArrangement = Arrangement.Center,
@@ -180,6 +191,103 @@ fun LibraryScreen(vm: MusicViewModel, onPick: () -> Unit, onOpenPlayer: () -> Un
                     SongRow(s, selected = s == vm.current) { vm.play(i) }
                 }
             }
+        }
+        }
+    }
+}
+
+@Composable
+fun ModeTabs(vm: MusicViewModel) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        listOf(false to "Local", true to "Online").forEach { (isOnline, label) ->
+            val selected = vm.online == isOnline
+            TextButton(onClick = { vm.showOnline(isOnline) }) {
+                Text(
+                    label,
+                    color = if (selected) Accent else Color.Gray,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun OnlineScreen(vm: MusicViewModel) {
+    var query by remember { mutableStateOf("") }
+    var idInput by remember { mutableStateOf("") }
+
+    if (vm.clientId.isBlank()) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                "Para escuchar música online necesitas una clave gratuita de Jamendo.\n\n" +
+                    "1. Entra a developer.jamendo.com y crea una cuenta\n" +
+                    "2. Crea una aplicación\n" +
+                    "3. Pega aquí su client_id",
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.size(16.dp))
+            OutlinedTextField(
+                value = idInput,
+                onValueChange = { idInput = it },
+                label = { Text("client_id") },
+                singleLine = true
+            )
+            Spacer(Modifier.size(12.dp))
+            Button(onClick = { vm.setClientId(idInput) }, enabled = idInput.isNotBlank()) {
+                Text("Guardar")
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Buscar canciones o artistas") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { vm.searchOnline(query) }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    vm.onlineLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Accent)
+                    }
+
+                    vm.onlineError != null -> Column(
+                        Modifier.fillMaxSize().padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("No se pudo cargar: ${vm.onlineError}", textAlign = TextAlign.Center, color = Color.Gray)
+                        Spacer(Modifier.size(12.dp))
+                        Button(onClick = { vm.searchOnline(query) }) { Text("Reintentar") }
+                        TextButton(onClick = { vm.setClientId("") }) { Text("Cambiar client_id") }
+                    }
+
+                    vm.onlineSongs.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Sin resultados", color = Color.Gray)
+                    }
+
+                    else -> LazyColumn {
+                        itemsIndexed(vm.onlineSongs, key = { _, s -> s.uri.toString() }) { i, s ->
+                            SongRow(s, selected = s == vm.current) { vm.playOnline(i) }
+                        }
+                    }
+                }
+            }
+            Text(
+                "Música: Jamendo (licencias Creative Commons)",
+                color = Color.Gray,
+                fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

@@ -8,8 +8,13 @@ data class Song(
     val artist: String,
     val album: String,
     val durationMs: Long,
-    val lrcUri: Uri?
-)
+    val lrcUri: Uri?,
+    /** Solo canciones online: URL de la carátula (las locales la sacan del archivo). */
+    val coverUrl: String? = null
+) {
+    /** true si la canción viene de internet (streaming) y no de un archivo del teléfono. */
+    val isOnline: Boolean get() = uri.scheme == "http" || uri.scheme == "https"
+}
 
 data class LrcLine(val timeMs: Long, val text: String)
 

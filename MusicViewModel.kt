@@ -52,6 +52,24 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     var artist by mutableStateOf<String?>(null)
         private set
 
+    // ---- Modo online (Jamendo) ----
+    /** true = pestaña Online, false = biblioteca local. */
+    var online by mutableStateOf(false)
+        private set
+    var onlineSongs by mutableStateOf<List<Song>>(emptyList())
+        private set
+    var onlineLoading by mutableStateOf(false)
+        private set
+    var onlineError by mutableStateOf<String?>(null)
+        private set
+    var clientId by mutableStateOf(prefs.getString("jamendo_id", "") ?: "")
+        private set
+    private var onlineQuery: String? = null
+    private var searchJob: Job? = null
+
+    /** Lista que se está reproduciendo ahora (local u online), para reconocer la canción actual. */
+    private var queue: List<Song> = emptyList()
+
     private var controller: MediaController? = null
     private var extrasJob: Job? = null
 
@@ -91,7 +109,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun syncCurrent() {
         val id = controller?.currentMediaItem?.mediaId
-        val s = if (id == null) null else songs.firstOrNull { it.uri.toString() == id }
+        val s = if (id == null) null
+        else queue.firstOrNull { it.uri.toString() == id }
+            ?: songs.firstOrNull { it.uri.toString() == id }
         if (s != current) {
             current = s
             loadExtras(s)
@@ -111,6 +131,13 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             cover = null
             lyrics = emptyList()
             artist = null
+            if (song.isOnline) {
+                // Canción de internet: la carátula viene por URL y no hay archivo local que leer.
+                cover = song.coverUrl?.let { OnlineCatalog.fetchBitmap(it) }
+                val res = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
+                lyrics = res.lines
+                return@launch
+            }
             cover = withContext(Dispatchers.IO) { Library.loadCover(ctx, song.uri) }
             val res = withContext(Dispatchers.IO) { Library.loadLyrics(ctx, song) }
             lyrics = res.lines
@@ -145,9 +172,47 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun play(index: Int) {
+    fun play(index: Int) = playList(songs, index)
+
+    fun playOnline(index: Int) = playList(onlineSongs, index)
+
+    fun showOnline(value: Boolean) {
+        online = value
+        if (value) ensureOnlineLoaded()
+    }
+
+    fun setClientId(id: String) {
+        clientId = id.trim()
+        prefs.edit().putString("jamendo_id", clientId).apply()
+        onlineQuery = null
+        ensureOnlineLoaded()
+    }
+
+    /** Carga lo más popular la primera vez que se abre la pestaña Online. */
+    fun ensureOnlineLoaded() {
+        if (clientId.isBlank() || onlineQuery != null) return
+        searchOnline("")
+    }
+
+    fun searchOnline(query: String) {
+        if (clientId.isBlank()) return
+        onlineQuery = query
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            onlineLoading = true
+            onlineError = null
+            OnlineCatalog.search(clientId, query)
+                .onSuccess { onlineSongs = it }
+                .onFailure { onlineError = it.message ?: "No se pudo buscar" }
+            onlineLoading = false
+        }
+    }
+
+    private fun playList(list: List<Song>, index: Int) {
         val c = controller ?: return
-        val items = songs.map { s ->
+        if (index !in list.indices) return
+        queue = list
+        val items = list.map { s ->
             MediaItem.Builder()
                 .setMediaId(s.uri.toString())
                 .setUri(s.uri)
